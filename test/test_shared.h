@@ -509,3 +509,11 @@ HASHMAP_TEST(two_bytes) {
   hashmap_destroy(&hashmap);
   free(data);
 }
+
+HASHMAP_TEST(create_capacity_too_large) {
+  struct hashmap_s hashmap;
+
+  /* Rounding this up to a power of two does not fit in 32 bits. */
+  ASSERT_NE(0, hashmap_create(0x80000001u, &hashmap));
+  ASSERT_NE(0, hashmap_create(0xffffffffu, &hashmap));
+}
