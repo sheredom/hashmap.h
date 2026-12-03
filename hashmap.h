@@ -341,6 +341,12 @@ int hashmap_create(const hashmap_uint32_t initial_capacity,
 
 int hashmap_create_ex(struct hashmap_create_options_s options,
                       struct hashmap_s *const out_hashmap) {
+  if (0x80000000u < options.initial_capacity) {
+    /* Rounding up to the next power of two would overflow 32 bits. */
+    memset(out_hashmap, 0, sizeof(struct hashmap_s));
+    return 1;
+  }
+
   if (2 > options.initial_capacity) {
     options.initial_capacity = 2;
   } else if (0 != (options.initial_capacity & (options.initial_capacity - 1))) {
@@ -360,6 +366,11 @@ int hashmap_create_ex(struct hashmap_create_options_s options,
       struct hashmap_element_s *,
       calloc(options.initial_capacity + HASHMAP_LINEAR_PROBE_LENGTH,
              sizeof(struct hashmap_element_s)));
+
+  if (HASHMAP_NULL == out_hashmap->data) {
+    memset(out_hashmap, 0, sizeof(struct hashmap_s));
+    return 1;
+  }
 
   out_hashmap->log2_capacity = 31 - hashmap_clz(options.initial_capacity);
   out_hashmap->size = 0;
