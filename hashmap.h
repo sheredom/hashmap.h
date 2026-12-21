@@ -397,8 +397,15 @@ static int hashmap_put_internal(struct hashmap_s *const m,
   }
 
   /* Find a place to put our value. */
-  while (!hashmap_hash_helper(m, key, len, &index)) {
-    if (hashmap_rehash_helper(m)) {
+  for (;;) {
+    const int found = hashmap_hash_helper(m, key, len, &index);
+
+    if (0 < found) {
+      break;
+    }
+
+    /* A negative result means rehashing cannot make room for this key. */
+    if ((0 > found) || hashmap_rehash_helper(m)) {
       if (HASHMAP_NULL != out_old_value) {
         *out_old_value = HASHMAP_NULL;
       }
@@ -722,11 +729,6 @@ hashmap_hash_helper(const struct hashmap_s *const m, const void *const key,
   hashmap_uint32_t i;
   hashmap_uint32_t first_free;
 
-  /* If full, return immediately */
-  if (hashmap_num_entries(m) == hashmap_capacity(m)) {
-    return 0;
-  }
-
   /* Find the best index */
   curr = hashmap_hash_helper_int_helper(m, key, len);
   first_free = ~0u;
@@ -745,6 +747,26 @@ hashmap_hash_helper(const struct hashmap_s *const m, const void *const key,
 
   // Couldn't find a free element in the linear probe.
   if (~0u == first_free) {
+    const hashmap_uint32_t hash = m->hasher(~0u, key, len);
+
+    /* If every element in the probe window hashes to exactly the same value
+     * as the new key, they will occupy the same window at any capacity, so
+     * rehashing can never make room. Fail instead of growing the table
+     * until allocation fails. */
+    for (i = 0; i < HASHMAP_LINEAR_PROBE_LENGTH; i++) {
+      const struct hashmap_element_s *const element = &m->data[curr + i];
+
+      if (hash != m->hasher(~0u, element->key, element->key_len)) {
+        return 0;
+      }
+    }
+
+    return -1;
+  }
+
+  /* Updating an existing key above needs no new slot, but inserting a new
+   * key into a full hashmap does. */
+  if (hashmap_num_entries(m) == hashmap_capacity(m)) {
     return 0;
   }
 

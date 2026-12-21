@@ -446,6 +446,54 @@ HASHMAP_TEST(hash_conflict) {
   hashmap_destroy(&hashmap);
 }
 
+HASHMAP_TEST(put_more_keys_than_probe_length_with_same_hash) {
+  struct hashmap_s hashmap;
+  struct hashmap_create_options_s options;
+  char keys[HASHMAP_LINEAR_PROBE_LENGTH + 1];
+  int values[HASHMAP_LINEAR_PROBE_LENGTH + 1];
+  int i;
+
+  memset(&options, 0, sizeof(options));
+  options.initial_capacity = 2;
+  options.hasher = &constant_hasher;
+  ASSERT_EQ(0, hashmap_create_ex(options, &hashmap));
+
+  for (i = 0; i < HASHMAP_LINEAR_PROBE_LENGTH + 1; i++) {
+    keys[i] = HASHMAP_CAST(char, 'a' + i);
+    values[i] = i;
+  }
+
+  /* Every key hashes to the same value, so only a probe window's worth of
+   * them can ever be stored. */
+  for (i = 0; i < HASHMAP_LINEAR_PROBE_LENGTH; i++) {
+    ASSERT_EQ(0, hashmap_put(&hashmap, &keys[i], 1, &values[i]));
+  }
+  ASSERT_EQ(HASHMAP_CAST(hashmap_uint32_t, HASHMAP_LINEAR_PROBE_LENGTH),
+            hashmap_num_entries(&hashmap));
+
+  /* The next key must fail rather than rehashing forever, and the failed
+   * insertion must not grow the table or disturb the stored entries. */
+  ASSERT_NE(0, hashmap_put(&hashmap, &keys[HASHMAP_LINEAR_PROBE_LENGTH], 1,
+                           &values[HASHMAP_LINEAR_PROBE_LENGTH]));
+  ASSERT_EQ(HASHMAP_CAST(hashmap_uint32_t, HASHMAP_LINEAR_PROBE_LENGTH),
+            hashmap_capacity(&hashmap));
+  ASSERT_EQ(HASHMAP_CAST(hashmap_uint32_t, HASHMAP_LINEAR_PROBE_LENGTH),
+            hashmap_num_entries(&hashmap));
+  for (i = 0; i < HASHMAP_LINEAR_PROBE_LENGTH; i++) {
+    ASSERT_EQ(&values[i], HASHMAP_PTR_CAST(int *, hashmap_get(&hashmap,
+                                                              &keys[i], 1)));
+  }
+
+  /* Replacing a stored key still works, and removing one makes room for
+   * the key that did not fit before. */
+  ASSERT_EQ(0, hashmap_put(&hashmap, &keys[0], 1, &values[1]));
+  ASSERT_EQ(0, hashmap_remove(&hashmap, &keys[0], 1));
+  ASSERT_EQ(0, hashmap_put(&hashmap, &keys[HASHMAP_LINEAR_PROBE_LENGTH], 1,
+                           &values[HASHMAP_LINEAR_PROBE_LENGTH]));
+
+  hashmap_destroy(&hashmap);
+}
+
 HASHMAP_TEST(issue_20) {
   struct hashmap_s hashmap;
   const char *key = "192.168.2.2hv_api.udache.com/abc/def";
